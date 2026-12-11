@@ -15,7 +15,7 @@ Signing in does not automatically grant permission to create or change resources
 
 This guide uses:
 
-- GitHub repository: `chantelope/bobs_bus_routes`
+- GitHub repository: `hydocarbon-ant/bobs_bus_routes`
 - GitHub environment: `dev`
 - Microsoft Entra application: a project-specific GitHub Actions identity
 
@@ -55,17 +55,19 @@ The app registration creates an application identity. It does not create an Azur
 3. Select **Add credential**.
 4. Choose the GitHub Actions deployment credential option.
 5. Enter:
-   - **Organization:** `chantelope`
+   - **Organization:** `hydocarbon-ant`
+   - **Organization ID:** `367614245`
    - **Repository:** `bobs_bus_routes`
+   - **Repository ID:** `1491904570`
    - **Entity type:** Environment
    - **Environment:** `dev`
    - **Audience:** `api://AzureADTokenExchange`
 6. Create the credential.
 
-For a repository using the standard GitHub subject format, this trust rule matches:
+The workflow run reports this subject claim for this repository and environment:
 
 ```text
-repo:chantelope/bobs_bus_routes:environment:dev
+repo:hydocarbon-ant@367614245/bobs_bus_routes@1491904570:environment:dev
 ```
 
 The issuer is:
@@ -74,7 +76,7 @@ The issuer is:
 https://token.actions.githubusercontent.com
 ```
 
-GitHub may use a different subject format for repositories created, renamed, or transferred after July 15, 2026. If the sign-in test fails with a subject mismatch, check the repository's actual OIDC subject claim and make the Entra trust rule match it exactly. Do not widen the rule to trust every repository or branch.
+Use the organization and repository IDs shown in the workflow run when creating the federated credential. If sign-in reports a subject mismatch, compare the full subject claim with the Entra credential. Do not widen the rule to trust every repository or branch.
 
 ## 4. Find the service principal object ID
 
@@ -130,20 +132,20 @@ jobs:
         run: az account show --query "{name:name,id:id}" --output table
 ```
 
-Commit this workflow to the repository's default branch, then run **Test Azure OIDC** from GitHub's **Actions** tab. It should show the expected subscription name and ID.
+Before running this test, complete the resource-group role assignment in step 7. The workflow asks Azure to select a subscription, so the service principal needs access to it. Then commit this workflow to the repository's default branch and run **Test Azure OIDC** from GitHub's **Actions** tab. It should show the expected subscription name and ID.
 
 The workflow uses `id-token: write` so GitHub can issue an OIDC token. This permission does not itself give the job write access to the repository.
 
 ## 7. Grant Azure permissions separately
 
-After sign-in works, give the service principal only the Azure permissions it needs. In Azure role assignments, select the service principal by its name or **Object ID**, not by its client ID.
+Give the service principal only the Azure permissions it needs. In Azure role assignments, select the service principal by its name or **Object ID**, not by its client ID.
 
 Azure `Contributor` can create and manage resources at its assigned scope, but it cannot assign Azure RBAC roles.
 
 For the resource group:
 
-- **Safest simple bootstrap:** have the project owner create the empty project resource group, then assign `Contributor` to this GitHub identity at that resource-group scope. The workflow can then create the Key Vault, storage, workspace, and connector inside it.
-- **If the first workflow must create the resource group too:** ask an Azure administrator to create a narrowly scoped, temporary custom role for resource-group creation. Use it only for the protected bootstrap run, then remove it and assign `Contributor` at the new project resource-group scope.
+- **Safest simple bootstrap:** before running the test in step 6, have the project owner create the empty project resource group `bob_bus_routes_rg_dev`, then assign `Contributor` to this GitHub identity at that resource-group scope. The workflow can then create the Key Vault, storage, workspace, and connector inside it.
+- **If the first workflow must create the resource group too:** ask an Azure administrator to create a narrowly scoped, temporary custom role for resource-group creation. Use it only for the protected bootstrap run, then remove it and assign `Contributor` at the `bob_bus_routes_rg_dev` resource-group scope.
 
 To automate storage role assignments for the access connector, the provisioning identity needs additional role-assignment permission. Keep that in a separate, approved setup step or a separately protected job scoped to the storage resource. Do not give the everyday workflow subscription-wide `Owner`.
 
@@ -151,6 +153,7 @@ To automate storage role assignments for the access connector, the provisioning 
 
 - **No OIDC token permission:** confirm `id-token: write` is in the workflow permissions.
 - **Subject or issuer mismatch:** compare the exact GitHub repository, environment name, issuer, and subject with the Entra federated credential.
+- **No subscriptions found:** check that `AZURE_SUBSCRIPTION_ID` is the project subscription in the app's tenant, and that the service principal has an Azure role assignment at a scope in that subscription.
 - **Sign-in succeeds but resource creation is denied:** the trust is working; the Azure role assignment or its scope still needs attention.
 - **Variables are empty:** confirm they were added to the `dev` environment and the job has `environment: dev`.
 - **Trial workspace creation is denied:** check subscription and Databricks trial eligibility separately. OIDC does not grant trial eligibility.
